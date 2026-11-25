@@ -96,6 +96,26 @@ check "base freed after three timed-out polls" bash -c 'for _ in $(seq 60); do f
 check "the hung call got TERM first, so the wrapper's traps run" [ -e "$STUB_DIR/t3-th.termed" ]
 check "no hung t3 call left" bash -c '! kill -0 "$(cat "$0")" 2>/dev/null' "$STUB_DIR/t3-th.hangpid"
 
+echo "T9b a hung call that ignores TERM and leaves a child on stdout still counts as a failed poll"
+fresh t9b
+acq_t3 th
+polled th
+touch "$STUB_DIR/t3-th.stubborn"
+check "base freed after three failed polls" bash -c 'for _ in $(seq 300); do flock -n "$0" true 2>/dev/null && exit 0; sleep 0.1; done; exit 1' "$ED/base.lock"
+# The children inherit the ignored TERM, so only KILL ends them.
+xargs -r kill -KILL <"$STUB_DIR/t3-th.childpid" 2>/dev/null
+
+echo "T9c a t3 CLI that cannot start counts as a failed poll"
+fresh t9c
+mkdir -p "$T/cli"; cp "$SCR/bin/t3" "$T/cli/t3"
+OUT=$(cd "$T/repo" && env -u HERDR_PANE_ID T3CODE_THREAD_ID=th T3CODE_CLI_PATH="$T/cli/t3" "$EL" acquire 2>/dev/null); RC=$?
+polled th
+chmod -x "$T/cli/t3"
+sleep 0.3
+check "base still held after one failed start" held base
+chmod +x "$T/cli/t3"; status_of th completed
+check "base freed once the run completes" wait_free base
+
 echo "T10 a status envlock does not know keeps the lease"
 fresh t10
 status_of th mystery

@@ -173,17 +173,23 @@ T3_ENDED = {"idle", "completed", "interrupted", "failed", "cancelled", "rolled_b
 
 
 def t3_show(cli, thread, timeout):
-    """Exit status and stdout of `t3 thread show`. A call past timeout gets TERM before KILL, because the t3 wrapper unmounts its AppImage only in its traps; it then counts as exit 1."""
-    p = subprocess.Popen([cli, "thread", "show", thread, "--json", "--messages", "0"], stdin=DEVNULL, stdout=PIPE, stderr=DEVNULL, **POPEN)
+    """Exit status and stdout of `t3 thread show`. A CLI that cannot start counts as exit 126. A call past timeout gets TERM, and KILL after another timeout / 6, because the t3 wrapper unmounts its AppImage only in its traps; it then counts as exit 1."""
+    try:
+        p = subprocess.Popen([cli, "thread", "show", thread, "--json", "--messages", "0"], stdin=DEVNULL, stdout=PIPE, stderr=DEVNULL, **POPEN)
+    except OSError:
+        return 126, b""
     try:
         out = p.communicate(timeout=timeout)[0]
     except subprocess.TimeoutExpired:
         p.terminate()
         try:
-            p.communicate(timeout=5)
+            p.wait(timeout=timeout / 6)
         except subprocess.TimeoutExpired:
+            # shortcut: KILL reaches only the wrapper, so a CLI child that ignores TERM lives on; give each call its own process group if that ever happens.
             p.kill()
-            p.communicate()
+            p.wait()
+        # A child of the wrapper can still hold the pipe, so stop reading instead of waiting for its end.
+        p.stdout.close()
         return 1, b""
     return (128 - p.returncode if p.returncode < 0 else p.returncode), out
 
