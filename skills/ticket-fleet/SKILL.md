@@ -145,24 +145,25 @@ the fleet sends the sessions nothing and receives no reports.
 Use the t3-code MCP tools, not the `t3` CLI. The thread gets no agent name, and the user archives
 threads in the T3 Code app.
 
+Once per fleet, find the T3 project for `<repo>`: call `t3_project_list`, following `nextCursor`,
+and take the `id` of the project whose `workspaceRoot` is `<repo>`. Without `projectId` the
+launch uses this thread's project, which can be another repository. If no project matches, stop
+and tell the user to add `<repo>` as a project in T3 Code.
+
 1. Get the ticket file, title, slug, branch and label as in step 1 of "Steps for each ticket".
 2. Create the worktree and an idle thread in one call. Leave out `message`, so the thread starts
    idle:
 
    ```text
-   t3_thread_launch(title: "<label>",
+   t3_thread_launch(title: "<label>", projectId: "<project id>",
      workspaceStrategy: {type: "worktree", baseRef: "<base>", branch: "<branch>", startFromOrigin: true})
    ```
 
    Read `threadId` and `link` from the reply. If the call fails, report it, skip this ticket and
    continue with the next.
-3. The launch reply has no worktree path. Read it from the thread:
-
-   ```bash
-   "$T3CODE_CLI_PATH" thread show <threadId> --json | jq -r .thread.worktreePath
-   ```
-
-   It is under `~/.t3/worktrees/<repo name>/`. Move the ticket file, if there is one, into that
+3. The launch reply has no worktree path. Read it from
+   `t3_worktree_list(threadId: <threadId>, query: "<branch>", refKind: "local")`: the
+   `worktreePath` of the ref named `<branch>`. It is under `~/.t3/worktrees/<repo name>/`. Move the ticket file, if there is one, into that
    worktree's git dir as in step 2 of "Steps for each ticket".
 4. Confirm the thread is idle with `t3_thread_wait(threadId: <threadId>)`, which returns at once
    for an idle thread. A new T3 worktree does not stop at a trust prompt.
