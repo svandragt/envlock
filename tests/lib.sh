@@ -9,6 +9,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SCR=$(mktemp -d)
 mkdir "$SCR/bin"
 ln -s "$here/bin/herdr" "$SCR/bin/herdr"
+ln -s "$here/bin/t3" "$SCR/bin/t3"
 ln -s "$here/../bin/envlock" "$SCR/bin/envlock"
 EL=$SCR/bin/envlock
 export PATH=$SCR/bin:$PATH XDG_STATE_HOME=$SCR/state

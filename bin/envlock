@@ -25,6 +25,7 @@
 # Every hook runs with envlock's lock fds closed, so nothing a hook starts holds a lock.
 import fcntl
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -138,22 +139,49 @@ def is_free(path):
         os.close(fd)
 
 
-# These two functions are the only herdr-specific code.
+# These two functions are the only host-specific code. HERDR_PANE_ID marks herdr and T3CODE_THREAD_ID marks T3 Code; no HERDR_ prefix match, because HERDR_DASH_BIND comes from the user's shell and is set under T3 too.
 def session_id():
     """The id of the calling agent session; None, after a message, when there is none."""
     pane = os.environ.get("HERDR_PANE_ID")
-    if not pane:
-        err("envlock: HERDR_PANE_ID is not set; run acquire from a herdr pane")
-    elif not shutil.which("herdr"):
+    thread = os.environ.get("T3CODE_THREAD_ID")
+    cli = os.environ.get("T3CODE_CLI_PATH") or ""
+    if pane:
+        if shutil.which("herdr"):
+            return pane
         err("envlock: herdr is not on PATH")
+    elif thread:
+        if os.access(cli, os.X_OK):
+            return thread
+        err(f"envlock: T3CODE_CLI_PATH={cli!r} is not the t3 CLI")
     else:
-        return pane
+        err("envlock: neither HERDR_PANE_ID nor T3CODE_THREAD_ID is set; run acquire from a herdr pane or a T3 Code thread")
     return None
 
 
 def session_wait_idle(pane):
     """Starts a child that exits when session pane is idle, done or gone, and fails when it cannot wait. The holder waits for it and ends it by killing the process group."""
-    return subprocess.Popen(["herdr", "agent", "wait", pane, "--until", "idle", "--until", "done"], **POPEN)
+    if os.environ.get("HERDR_PANE_ID"):
+        return subprocess.Popen(["herdr", "agent", "wait", pane, "--until", "idle", "--until", "done"], **POPEN)
+    return subprocess.Popen([sys.executable, sys.argv[0], "__t3wait", os.environ["T3CODE_CLI_PATH"], pane], **POPEN)
+
+
+# T3 Code's active run states, plus queued. A pending approval leaves the run running, so it keeps the lease, as a blocked herdr agent does.
+T3_BUSY = {"preparing", "queued", "starting", "running", "waiting"}
+
+
+def t3_wait(cli, thread):
+    """Polls the thread until its run is no longer active (0), or until t3 cannot show it (its exit status, or 1 for output it cannot read). The t3 CLI has no wait."""
+    while True:
+        p = subprocess.run([cli, "thread", "show", thread, "--json", "--messages", "0"], stdin=DEVNULL, stdout=PIPE, stderr=DEVNULL, check=False, **POPEN)
+        if p.returncode:
+            return p.returncode
+        try:
+            status = json.loads(p.stdout)["thread"]["status"]
+        except (ValueError, KeyError, TypeError):
+            return 1
+        if status not in T3_BUSY:
+            return 0
+        time.sleep(1)
 
 
 def log(*words):
@@ -911,7 +939,7 @@ def main():
     # Checked before any repo or pool lookup, so help works anywhere.
     if cmd in ("-h", "--help", "help"):
         usage(0)
-    if cmd not in ("acquire", "env", "release", "status", "grow", "shrink", "suspend", "__hold", "__background"):
+    if cmd not in ("acquire", "env", "release", "status", "grow", "shrink", "suspend", "__hold", "__background", "__t3wait"):
         usage()
     # A caller that closes the pipe (`| head -1`) then makes writes fail instead of killing envlock mid-attach with SIGPIPE.
     signal.signal(signal.SIGPIPE, signal.SIG_IGN if cmd == "acquire" else signal.SIG_DFL)
@@ -919,6 +947,8 @@ def main():
     if cmd == "__hold":
         lockdir, label = args[2:4]
         return hold(args[0], args[1], args[4])
+    if cmd == "__t3wait":
+        return t3_wait(*args)
     if cmd == "__background":
         for step in args:
             subprocess.run([sys.executable, sys.argv[0], step], check=False, **POPEN)

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stub t3: "thread show <id> --json ..." prints the status in $STUB_DIR/t3-<id> (default running), or fails like a gone thread when $STUB_DIR/t3-<id>.gone exists or $STUB_DIR is removed.
+[ "$1 $2" = "thread show" ] || { echo "stub t3: unexpected: $*" >&2; exit 2; }
+echo "$*" >>"$STUB_DIR/t3-calls" 2>/dev/null
+f=$STUB_DIR/t3-$3
+if [ ! -d "$STUB_DIR" ] || [ -e "$f.gone" ]; then echo "Thread $3 is no longer available." >&2; exit 1; fi
+printf '{"thread":{"threadId":"%s","status":"%s"},"messages":[],"error":null}\n' "$3" "$(cat "$f" 2>/dev/null || echo running)"

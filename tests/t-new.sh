@@ -67,11 +67,11 @@ check "a stale holder file does not make env succeed" bash -c '[ -s "$0" ]' "$ED
 acq "$T/repo"
 check "acquire after release takes a new lease (reset ran)" bash -c 'grep -q "^reset base" "$0"' "$TEST_LOG"
 
-echo "N4 no HERDR_PANE_ID"
+echo "N4 neither HERDR_PANE_ID nor T3CODE_THREAD_ID"
 fresh n4
-out=$(cd "$T/repo" && env -u HERDR_PANE_ID "$EL" acquire 2>&1); rc=$?
+out=$(cd "$T/repo" && env -u HERDR_PANE_ID -u T3CODE_THREAD_ID "$EL" acquire 2>&1); rc=$?
 say "rc=$rc out=[$out]"
-check "non-zero with a clear message" bash -c '[ "$0" != 0 ] && grep -q "HERDR_PANE_ID is not set" <<<"$1"' "$rc" "$out"
+check "non-zero with a message naming both hosts" bash -c '[ "$0" != 0 ] && grep -q "herdr pane or a T3 Code thread" <<<"$1"' "$rc" "$out"
 check "nothing leased, no hooks ran" bash -c '[ ! -s "$0" ]' "$TEST_LOG"
 check "base free" free base
 
