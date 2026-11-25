@@ -4,6 +4,7 @@
 here=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$here/lib.sh"
+export ENVLOCK_POLL=0.2
 
 ev() { cat "$LD/events.log" 2>/dev/null; }
 evhas() { ev | grep -qE -- "$1"; }
@@ -57,7 +58,7 @@ polled th
 OUT=$(cd "$T/repo" && "$EL" release 2>&1); RC=$?
 check "release succeeded" bash -c '[ "$0" = 0 ] && grep -q "released base" <<<"$1"' "$RC" "$OUT"
 check "base freed" wait_free base
-check "no poll process left" bash -c '! pgrep -f "envlock __t3wait .* th$" >/dev/null'
+check "no poll process left" bash -c '! pgrep -f "^([^ ]*/)?python[0-9.]* $SCR/bin/envlock __t3wait .* th$" >/dev/null'
 
 echo "T6 T3CODE_CLI_PATH that is not the t3 CLI"
 fresh t6
@@ -65,6 +66,34 @@ OUT=$(cd "$T/repo" && env -u HERDR_PANE_ID T3CODE_THREAD_ID=th T3CODE_CLI_PATH="
 say "rc=$RC out=[$OUT]"
 check "exits 1 with a message naming T3CODE_CLI_PATH" bash -c '[ "$0" = 1 ] && grep -q "T3CODE_CLI_PATH" <<<"$1"' "$RC" "$OUT"
 check "nothing leased, no hooks ran" bash -c '[ ! -s "$0" ]' "$TEST_LOG"
+
+echo "T6b T3CODE_CLI_PATH that names a directory"
+fresh t6b
+OUT=$(cd "$T/repo" && env -u HERDR_PANE_ID T3CODE_THREAD_ID=th T3CODE_CLI_PATH="$T" "$EL" acquire 2>&1); RC=$?
+say "rc=$RC out=[$OUT]"
+check "exits 1 with a message naming T3CODE_CLI_PATH" bash -c '[ "$0" = 1 ] && grep -q "T3CODE_CLI_PATH" <<<"$1"' "$RC" "$OUT"
+OUT=$(cd "$T/repo" && env -u HERDR_PANE_ID -u T3CODE_CLI_PATH T3CODE_THREAD_ID=th "$EL" acquire 2>&1); RC=$?
+check "an unset T3CODE_CLI_PATH says it is not set" bash -c '[ "$0" = 1 ] && grep -q "T3CODE_CLI_PATH is not set" <<<"$1"' "$RC" "$OUT"
+
+echo "T8 two failed polls in a row keep the lease; the next good poll decides"
+fresh t8
+acq_t3 th
+polled th
+echo 2 >"$STUB_DIR/t3-th.flaky"
+sleep 1
+check "base still held after two failed polls" held base
+status_of th completed
+check "base freed once the run completes" wait_free base
+sleep 0.3
+check "released line says idle or done" evhas ' released base main pane th \(idle or done\)$'
+
+echo "T9 a t3 call that hangs counts as a failed poll"
+fresh t9
+acq_t3 th
+polled th
+touch "$STUB_DIR/t3-th.hang"
+check "base freed after three timed-out polls" bash -c 'for _ in $(seq 60); do flock -n "$0" true 2>/dev/null && exit 0; sleep 0.1; done; exit 1' "$ED/base.lock"
+check "no hung t3 call left" bash -c '! pgrep -f "^sleep 9999$" -P "$(pgrep -d, -f "$0" || echo 1)" >/dev/null' "$SCR/bin/t3"
 
 echo "T7 HERDR_PANE_ID wins over T3CODE_THREAD_ID"
 fresh t7

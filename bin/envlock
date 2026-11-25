@@ -150,9 +150,12 @@ def session_id():
             return pane
         err("envlock: herdr is not on PATH")
     elif thread:
-        if os.access(cli, os.X_OK):
+        if not cli:
+            err("envlock: T3CODE_CLI_PATH is not set; it names the t3 CLI")
+        elif os.path.isfile(cli) and os.access(cli, os.X_OK):
             return thread
-        err(f"envlock: T3CODE_CLI_PATH={cli!r} is not the t3 CLI")
+        else:
+            err(f"envlock: T3CODE_CLI_PATH={cli!r} is not the t3 CLI")
     else:
         err("envlock: neither HERDR_PANE_ID nor T3CODE_THREAD_ID is set; run acquire from a herdr pane or a T3 Code thread")
     return None
@@ -170,18 +173,23 @@ T3_BUSY = {"preparing", "queued", "starting", "running", "waiting"}
 
 
 def t3_wait(cli, thread):
-    """Polls the thread until its run is no longer active (0), or until t3 cannot show it (its exit status, or 1 for output it cannot read). The t3 CLI has no wait."""
+    """Polls the thread until its run is no longer active (0), or until three polls in a row fail (the last exit status, or 1 for output it cannot read or a call that hangs). The t3 CLI has no wait. A single failure, such as a T3 restart, must not hand the env to another agent mid-turn."""
+    # Each t3 call costs about half a second of CPU, so poll as rarely as the queue does. ENVLOCK_POLL is the tests' seam.
+    poll = float(os.environ.get("ENVLOCK_POLL") or 5)
+    failed = 0
     while True:
-        p = subprocess.run([cli, "thread", "show", thread, "--json", "--messages", "0"], stdin=DEVNULL, stdout=PIPE, stderr=DEVNULL, check=False, **POPEN)
-        if p.returncode:
-            return p.returncode
         try:
-            status = json.loads(p.stdout)["thread"]["status"]
-        except (ValueError, KeyError, TypeError):
-            return 1
-        if status not in T3_BUSY:
+            p = subprocess.run([cli, "thread", "show", thread, "--json", "--messages", "0"], stdin=DEVNULL, stdout=PIPE, stderr=DEVNULL, timeout=poll * 6, check=False, **POPEN)
+            rc = p.returncode or None
+            status = None if rc else json.loads(p.stdout)["thread"]["status"]
+        except (subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+            rc, status = 1, None
+        if rc is None and status not in T3_BUSY:
             return 0
-        time.sleep(1)
+        failed = failed + 1 if rc else 0
+        if failed == 3:
+            return rc
+        time.sleep(poll)
 
 
 def log(*words):
