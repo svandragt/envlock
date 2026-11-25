@@ -93,7 +93,26 @@ acq_t3 th
 polled th
 touch "$STUB_DIR/t3-th.hang"
 check "base freed after three timed-out polls" bash -c 'for _ in $(seq 60); do flock -n "$0" true 2>/dev/null && exit 0; sleep 0.1; done; exit 1' "$ED/base.lock"
-check "no hung t3 call left" bash -c '! pgrep -f "^sleep 9999$" -P "$(pgrep -d, -f "$0" || echo 1)" >/dev/null' "$SCR/bin/t3"
+check "the hung call got TERM first, so the wrapper's traps run" [ -e "$STUB_DIR/t3-th.termed" ]
+check "no hung t3 call left" bash -c '! kill -0 "$(cat "$0")" 2>/dev/null' "$STUB_DIR/t3-th.hangpid"
+
+echo "T10 a status envlock does not know keeps the lease"
+fresh t10
+status_of th mystery
+acq_t3 th
+polled th
+sleep 1
+check "base still held" held base
+status_of th completed
+check "base freed once the run completes" wait_free base
+
+echo "T11 a t3 call killed by a signal logs 128 plus the signal"
+fresh t11
+touch "$STUB_DIR/t3-th.kill"
+acq_t3 th
+check "base freed" wait_free base
+sleep 0.3
+check "released line says exit=137" evhas ' released base main pane th \(wait failed, exit=137\)$'
 
 echo "T7 T3CODE_THREAD_ID wins over HERDR_PANE_ID, which a T3 app started from a herdr pane inherits"
 fresh t7

@@ -168,23 +168,40 @@ def session_wait_idle(pane):
     return subprocess.Popen(["herdr", "agent", "wait", pane, "--until", "idle", "--until", "done"], **POPEN)
 
 
-# T3 Code's active run states, plus queued. A pending approval leaves the run running, so it keeps the lease, as a blocked herdr agent does.
-T3_BUSY = {"preparing", "queued", "starting", "running", "waiting"}
+# T3 Code's run states once a turn has ended. Any other status, including one T3 adds later, keeps the lease: a lease held too long shows in `envlock status`, one lost mid-turn does not. A pending approval leaves the run running, so it keeps the lease, as a blocked herdr agent does.
+T3_ENDED = {"idle", "completed", "interrupted", "failed", "cancelled", "rolled_back"}
+
+
+def t3_show(cli, thread, timeout):
+    """Exit status and stdout of `t3 thread show`. A call past timeout gets TERM before KILL, because the t3 wrapper unmounts its AppImage only in its traps; it then counts as exit 1."""
+    p = subprocess.Popen([cli, "thread", "show", thread, "--json", "--messages", "0"], stdin=DEVNULL, stdout=PIPE, stderr=DEVNULL, **POPEN)
+    try:
+        out = p.communicate(timeout=timeout)[0]
+    except subprocess.TimeoutExpired:
+        p.terminate()
+        try:
+            p.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+        return 1, b""
+    return (128 - p.returncode if p.returncode < 0 else p.returncode), out
 
 
 def t3_wait(cli, thread):
-    """Polls the thread until its run is no longer active (0), or until three polls in a row fail (the last exit status, or 1 for output it cannot read or a call that hangs). The t3 CLI has no wait. A single failure, such as a T3 restart, must not hand the env to another agent mid-turn."""
+    """Polls the thread until its turn has ended (0), or until three polls in a row fail (the last exit status, or 1 for output it cannot read or a call that hangs). The t3 CLI has no wait. A single failure, such as a T3 restart, must not hand the env to another agent mid-turn."""
     # Each t3 call costs about half a second of CPU, so poll as rarely as the queue does. ENVLOCK_POLL is the tests' seam.
     poll = float(os.environ.get("ENVLOCK_POLL") or 5)
     failed = 0
     while True:
-        try:
-            p = subprocess.run([cli, "thread", "show", thread, "--json", "--messages", "0"], stdin=DEVNULL, stdout=PIPE, stderr=DEVNULL, timeout=poll * 6, check=False, **POPEN)
-            rc = p.returncode or None
-            status = None if rc else json.loads(p.stdout)["thread"]["status"]
-        except (subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
-            rc, status = 1, None
-        if rc is None and status not in T3_BUSY:
+        rc, out = t3_show(cli, thread, poll * 6)
+        status = None
+        if not rc:
+            try:
+                status = json.loads(out)["thread"]["status"]
+            except (ValueError, KeyError, TypeError):
+                rc = 1
+        if status in T3_ENDED:
             return 0
         failed = failed + 1 if rc else 0
         if failed == 3:

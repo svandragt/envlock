@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # Stub t3: "thread show <id> --json ..." prints the status in $STUB_DIR/t3-<id> (default running), or fails like a gone thread when $STUB_DIR/t3-<id>.gone exists or $STUB_DIR is removed.
-# $STUB_DIR/t3-<id>.flaky holding N fails the next N calls; $STUB_DIR/t3-<id>.hang makes each call hang.
+# $STUB_DIR/t3-<id>.flaky holding N fails the next N calls. $STUB_DIR/t3-<id>.hang makes each call hang, write its pid to
+# t3-<id>.hangpid and, on TERM, touch t3-<id>.termed and exit, as the real wrapper's traps do. $STUB_DIR/t3-<id>.kill makes each call die of SIGKILL.
 [ "$1 $2" = "thread show" ] || { echo "stub t3: unexpected: $*" >&2; exit 2; }
 echo "$*" >>"$STUB_DIR/t3-calls" 2>/dev/null
 f=$STUB_DIR/t3-$3
 if [ ! -d "$STUB_DIR" ] || [ -e "$f.gone" ]; then echo "Thread $3 is no longer available." >&2; exit 1; fi
 if [ -s "$f.flaky" ] && [ "$(cat "$f.flaky")" -gt 0 ]; then echo $(($(cat "$f.flaky") - 1)) >"$f.flaky"; exit 1; fi
-[ ! -e "$f.hang" ] || exec sleep 9999
+if [ -e "$f.hang" ]; then
+	echo $$ >"$f.hangpid"
+	sleep 9999 &
+	trap 'touch "$f.termed"; kill $!; exit 143' TERM
+	wait $!
+fi
+[ ! -e "$f.kill" ] || kill -9 $$
 printf '{"thread":{"threadId":"%s","status":"%s"},"messages":[],"error":null}\n' "$3" "$(cat "$f" 2>/dev/null || echo running)"
