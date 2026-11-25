@@ -44,7 +44,7 @@ Or link it into Claude Code from your clone:
 ln -s "$PWD/skills/ticket-fleet" ~/.claude/skills/ticket-fleet
 ```
 
-envlock needs Python 3.8 or later, bash (for the `.envpool` hooks), git and [herdr](https://herdr.dev). A lease belongs to the herdr agent that asked for it, so `envlock acquire` works only in a herdr pane.
+envlock needs Python 3.8 or later, bash (for the `.envpool` hooks), git, and one of two agent hosts: [herdr](https://herdr.dev) or T3 Code. A lease belongs to the agent session that asked for it, so `envlock acquire` works only in a herdr pane or a T3 Code thread.
 
 ### Set up a pool
 
@@ -76,7 +76,7 @@ In Claude Code, give the skill your project and tickets:
 /ticket-fleet ~/dev/my-project ABC-101 ABC-102 ABC-103
 ```
 
-The skill creates a worktree and a Claude Code session per ticket, and tells each session to run `envlock acquire` when it needs an environment.
+The skill creates a worktree and a Claude Code session per ticket, in herdr or T3 Code, and tells each session to run `envlock acquire` when it needs an environment.
 
 ### Check the pool
 
@@ -90,7 +90,7 @@ site3  free  wp=7.1 php=8.4
 events log: ~/.local/state/envlock/3f9a1c07d2b4/events.log
 ```
 
-It shows which environments are in use, by which ticket and herdr pane, who is waiting, and which environments are `not created` yet or `suspended`. On VIP, each line ends with the environment's versions.
+It shows which environments are in use, by which ticket and herdr pane or T3 Code thread, who is waiting, and which environments are `not created` yet or `suspended`. On VIP, each line ends with the environment's versions.
 
 ## Ask for what a ticket needs
 

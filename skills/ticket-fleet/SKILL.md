@@ -2,17 +2,17 @@
 name: ticket-fleet
 description: >-
   Prepare one worktree, ticket file and idle Claude session per ticket in
-  herdr, for the user to start with their approach summary. Use when the user gives a repo
+  herdr or T3 Code, for the user to start with their approach summary. Use when the user gives a repo
   and several ticket IDs (ABC-740, 1234) and asks to "fan out", "start a fleet",
   or work on these tickets in parallel.
 ---
 
 # Ticket fleet
 
-Starts a herdr workspace with its own git worktree and Claude session for each
-ticket, writes the ticket into the worktree as a Markdown file, and stops with
-each session idle. The user opens each pane and starts with their approach
-summary. Sessions lease local environments with `envlock` (see the `envlock`
+Starts a git worktree and Claude session for each ticket, in a herdr workspace
+or a T3 Code thread, writes the ticket into the worktree as a Markdown file, and
+stops with each session idle. The user opens each session and starts with their
+approach summary. Sessions lease local environments with `envlock` (see the `envlock`
 skill), so two sessions never use the same environment.
 
 ## Inputs
@@ -23,6 +23,17 @@ skill), so two sessions never use the same environment.
   allowed but gets no ticket file, because it does not say which repository or
   workspace holds the ticket. Never guess one from the code repository.
 - Optional titles, if the user gives them.
+
+## Host
+
+Check which host this session runs in before anything else:
+
+- `HERDR_PANE_ID` is set: herdr. Follow "Steps for each ticket".
+- `T3CODE_THREAD_ID` is set: T3 Code. Follow "Steps for each ticket in T3 Code".
+- Neither is set: stop and tell the user to start the fleet from a herdr pane or a T3 Code thread.
+
+Check those two variables only. `HERDR_DASH_BIND` comes from the user's shell and is set under
+T3 Code too, so a `HERDR_` prefix does not mean herdr.
 
 ## Prerequisite check
 
@@ -65,7 +76,7 @@ Run this once per fleet, before creating any worktree:
    `origin/<branch>`. If the user named none, ask which branch tickets start from. Use this
    ref wherever the steps below say `<base>`.
 
-Each ticket session is the user's: the user directs it in its own pane. The session that starts
+Each ticket session is the user's: the user directs it in its own pane or thread. The session that starts
 the fleet sends the sessions nothing and receives no reports.
 
 ## Steps for each ticket
@@ -129,6 +140,35 @@ the fleet sends the sessions nothing and receives no reports.
      repo's main checkout once should avoid the trust prompt.
    - If a pane shows a password prompt, a shell wrapper around `claude` is the cause.
 
+## Steps for each ticket in T3 Code
+
+Use the t3-code MCP tools, not the `t3` CLI. The thread gets no agent name, and the user archives
+threads in the T3 Code app.
+
+1. Get the ticket file, title, slug, branch and label as in step 1 of "Steps for each ticket".
+2. Create the worktree and an idle thread in one call. Leave out `message`, so the thread starts
+   idle:
+
+   ```text
+   t3_thread_launch(title: "<label>",
+     workspaceStrategy: {type: "worktree", baseRef: "<base>", branch: "<branch>", startFromOrigin: true})
+   ```
+
+   Read `threadId` and `link` from the reply. If the call fails, report it, skip this ticket and
+   continue with the next.
+3. The launch reply has no worktree path. Read it from the thread:
+
+   ```bash
+   "$T3CODE_CLI_PATH" thread show <threadId> --json | jq -r .thread.worktreePath
+   ```
+
+   It is under `~/.t3/worktrees/<repo name>/`. Move the ticket file, if there is one, into that
+   worktree's git dir as in step 2 of "Steps for each ticket".
+4. Confirm the thread is idle with `t3_thread_wait(threadId: <threadId>)`, which returns at once
+   for an idle thread. A new T3 worktree does not stop at a trust prompt.
+
+   Stop here for this ticket. Send the thread no brief: the user starts it.
+
 ## Status checks
 
 To ask the fleet for a status, run `gh pr view` for each ticket's PR yourself first, then ask
@@ -136,6 +176,8 @@ each session about anything GitHub can't show: uncommitted or unpushed work and 
 Compare their answers with the PR states before proposing to close or keep a workspace.
 
 ## Resume a fleet
+
+This section applies to herdr only. T3 Code keeps its threads across restarts.
 
 herdr forgets agent names when it restarts, so `herdr agent prompt` to a session fails with
 `agent_not_found`. `SendMessage` uses Claude Code session names and keeps working. Before you
@@ -164,17 +206,18 @@ Don't tick the item or move the ticket until each one has a PR or the user says 
 1. Run the branch check above for every ticket in the fleet.
 2. For each worktree, check `git status --short` and `git log @{u}..HEAD`. Report uncommitted or
    unpushed work, and stop before closing that workspace.
-3. Ask each session, with `SendMessage`, to save what it learned before you close it: lessons that
+3. Ask each session, with `SendMessage` under herdr or `t3_thread_send` under T3 Code, to save what it learned before you close it: lessons that
    apply to later tickets as memories, and each follow-up that outlives the session as a park item
    tagged with the ticket. Wait for its answer. Worktrees of one repo share the repo's memory
    directory, so a saved memory outlives the workspace. Anything the session did not write down is
    lost when the workspace closes.
-4. Close each clean workspace with `herdr workspace close <workspace_id>`. Leave the worktrees and
-   branches until their PRs merge.
+4. Under herdr, close each clean workspace with `herdr workspace close <workspace_id>`. Under T3
+   Code, tell the user which threads are clean: the user archives them in the app. Leave the
+   worktrees and branches until their PRs merge.
 5. Run `envlock status` and check that no environment is still held.
 
 ## Finish
 
-List one line per ticket as `ticket -> workspace id -> branch (from <base>) -> ticket file path`
+List one line per ticket as `ticket -> workspace id (herdr) or thread link (T3 Code) -> branch (from <base>) -> ticket file path`
 (or "no ticket file"), then the output of
-`envlock status` run from `<repo>`. Name any ticket that was skipped and why, and any session that was not ready, with its workspace id.
+`envlock status` run from `<repo>`. Name any ticket that was skipped and why, and any session that was not ready, with its workspace id or thread link.
