@@ -28,8 +28,9 @@ skill), so two sessions never use the same environment.
 
 Check which host this session runs in before anything else:
 
-- `HERDR_PANE_ID` is set: herdr. Follow "Steps for each ticket".
-- `T3CODE_THREAD_ID` is set: T3 Code. Follow "Steps for each ticket in T3 Code".
+- `T3CODE_THREAD_ID` is set: T3 Code. Follow "Steps for each ticket in T3 Code". This wins over
+  `HERDR_PANE_ID`, which a T3 app started from a herdr pane passes to every thread.
+- Otherwise, `HERDR_PANE_ID` is set: herdr. Follow "Steps for each ticket".
 - Neither is set: stop and tell the user to start the fleet from a herdr pane or a T3 Code thread.
 
 Check those two variables only. `HERDR_DASH_BIND` comes from the user's shell and is set under

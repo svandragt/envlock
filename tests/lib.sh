@@ -13,6 +13,8 @@ ln -s "$here/bin/t3" "$SCR/bin/t3"
 ln -s "$here/../bin/envlock" "$SCR/bin/envlock"
 EL=$SCR/bin/envlock
 export PATH=$SCR/bin:$PATH XDG_STATE_HOME=$SCR/state
+# T3CODE_THREAD_ID wins over HERDR_PANE_ID, so a suite run inside a T3 thread must drop it; t-t3.sh sets it per call.
+unset T3CODE_THREAD_ID
 pass=0 fail=0 PN=0 PANE='' OUT='' ERR='' RC=0 T='' LD='' ED=''
 
 check() { # description, then a command that succeeds when the observation is right

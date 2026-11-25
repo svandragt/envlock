@@ -95,12 +95,13 @@ touch "$STUB_DIR/t3-th.hang"
 check "base freed after three timed-out polls" bash -c 'for _ in $(seq 60); do flock -n "$0" true 2>/dev/null && exit 0; sleep 0.1; done; exit 1' "$ED/base.lock"
 check "no hung t3 call left" bash -c '! pgrep -f "^sleep 9999$" -P "$(pgrep -d, -f "$0" || echo 1)" >/dev/null' "$SCR/bin/t3"
 
-echo "T7 HERDR_PANE_ID wins over T3CODE_THREAD_ID"
+echo "T7 T3CODE_THREAD_ID wins over HERDR_PANE_ID, which a T3 app started from a herdr pane inherits"
 fresh t7
 OUT=$(cd "$T/repo" && HERDR_PANE_ID=p1 T3CODE_THREAD_ID=th T3CODE_CLI_PATH="$SCR/bin/t3" "$EL" acquire 2>/dev/null); RC=$?
 check "acquire succeeded" [ "$RC" = 0 ]
-check "the herdr wait runs" waits_for p1
-check "t3 was never called" bash -c '[ ! -e "$0" ]' "$STUB_DIR/t3-calls"
-idle p1; wait_free base
+check "the holder file names the thread" grep -q ' pane th pid ' "$ED/base.holder"
+check "the holder polls t3" polled th
+check "no herdr wait runs" nowait p1
+status_of th completed; wait_free base
 
 summary

@@ -139,23 +139,23 @@ def is_free(path):
         os.close(fd)
 
 
-# These two functions are the only host-specific code. HERDR_PANE_ID marks herdr and T3CODE_THREAD_ID marks T3 Code; no HERDR_ prefix match, because HERDR_DASH_BIND comes from the user's shell and is set under T3 too.
+# These two functions are the only host-specific code. T3CODE_THREAD_ID marks T3 Code and HERDR_PANE_ID herdr. T3 wins, because a T3 app started from a herdr pane gives every thread that pane's HERDR_PANE_ID. No HERDR_ prefix match: HERDR_DASH_BIND comes from the user's shell and is set under T3 too.
 def session_id():
     """The id of the calling agent session; None, after a message, when there is none."""
     pane = os.environ.get("HERDR_PANE_ID")
     thread = os.environ.get("T3CODE_THREAD_ID")
     cli = os.environ.get("T3CODE_CLI_PATH") or ""
-    if pane:
-        if shutil.which("herdr"):
-            return pane
-        err("envlock: herdr is not on PATH")
-    elif thread:
+    if thread:
         if not cli:
             err("envlock: T3CODE_CLI_PATH is not set; it names the t3 CLI")
         elif os.path.isfile(cli) and os.access(cli, os.X_OK):
             return thread
         else:
             err(f"envlock: T3CODE_CLI_PATH={cli!r} is not the t3 CLI")
+    elif pane:
+        if shutil.which("herdr"):
+            return pane
+        err("envlock: herdr is not on PATH")
     else:
         err("envlock: neither HERDR_PANE_ID nor T3CODE_THREAD_ID is set; run acquire from a herdr pane or a T3 Code thread")
     return None
@@ -163,9 +163,9 @@ def session_id():
 
 def session_wait_idle(pane):
     """Starts a child that exits when session pane is idle, done or gone, and fails when it cannot wait. The holder waits for it and ends it by killing the process group."""
-    if os.environ.get("HERDR_PANE_ID"):
-        return subprocess.Popen(["herdr", "agent", "wait", pane, "--until", "idle", "--until", "done"], **POPEN)
-    return subprocess.Popen([sys.executable, sys.argv[0], "__t3wait", os.environ["T3CODE_CLI_PATH"], pane], **POPEN)
+    if os.environ.get("T3CODE_THREAD_ID"):
+        return subprocess.Popen([sys.executable, sys.argv[0], "__t3wait", os.environ["T3CODE_CLI_PATH"], pane], **POPEN)
+    return subprocess.Popen(["herdr", "agent", "wait", pane, "--until", "idle", "--until", "done"], **POPEN)
 
 
 # T3 Code's active run states, plus queued. A pending approval leaves the run running, so it keeps the lease, as a blocked herdr agent does.
