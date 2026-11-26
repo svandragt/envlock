@@ -143,8 +143,7 @@ the fleet sends the sessions nothing and receives no reports.
 
 ## Steps for each ticket in T3 Code
 
-Use the t3-code MCP tools, not the `t3` CLI. The thread gets no agent name, and the user archives
-threads in the T3 Code app.
+Use the t3-code MCP tools, not the `t3` CLI. The thread gets no agent name.
 
 Once per fleet, find the T3 project for `<repo>`: call `t3_project_list`, following `nextCursor`,
 and take the `id` of the project whose `workspaceRoot` is `<repo>`. Without `projectId` the
@@ -207,19 +206,21 @@ Don't tick the item or move the ticket until each one has a PR or the user says 
 
 1. Run the branch check above for every ticket in the fleet.
 2. For each worktree, check `git status --short` and `git log @{u}..HEAD`. Report uncommitted or
-   unpushed work, and stop before closing that workspace.
+   unpushed work, and stop before closing that workspace or thread.
 3. Ask each session, with `SendMessage` under herdr or `t3_thread_send` under T3 Code, to save what it learned before you close it: lessons that
    apply to later tickets as memories, and each follow-up that outlives the session as a park item
    tagged with the ticket. Wait for its answer. Worktrees of one repo share the repo's memory
    directory, so a saved memory outlives the workspace. Anything the session did not write down is
    lost when the workspace closes.
 4. Under herdr, close each clean workspace with `herdr workspace close <workspace_id>`. Under T3
-   Code, tell the user which threads are clean: the user archives them in the app. Leave the
-   worktrees and branches until their PRs merge.
+   Code, archive each clean thread with `t3_thread_organize(action: "archive", threadId: <threadId>)`.
+   Take each `threadId` from the Finish list. Never call it without `threadId`, because it then
+   archives this thread. A session without the Finish list tells the user which threads are clean,
+   and the user archives them in the app. Leave the worktrees and branches until their PRs merge.
 5. Run `envlock status` and check that no environment is still held.
 
 ## Finish
 
-List one line per ticket as `ticket -> workspace id (herdr) or thread link (T3 Code) -> branch (from <base>) -> ticket file path`
+List one line per ticket as `ticket -> workspace id (herdr) or threadId and thread link (T3 Code) -> branch (from <base>) -> ticket file path`
 (or "no ticket file"), then the output of
 `envlock status` run from `<repo>`. Name any ticket that was skipped and why, and any session that was not ready, with its workspace id or thread link.
