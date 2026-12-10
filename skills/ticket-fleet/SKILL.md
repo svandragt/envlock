@@ -83,11 +83,14 @@ the fleet sends the sessions nothing and receives no reports.
 ## Steps for each ticket
 
 1. Fetch the ticket and get its title. Unless the reference is a bare number, run
-   `ticket2md <ref> > "$tmp"` with `tmp=$(mktemp)`; on success its first line is
-   `# <title>`. Use the title the user gave, else that line. If `ticket2md` fails or
-   the reference is a bare number, there is no ticket file: look the title up instead,
-   with `gh issue view <ticket> --json title` for a GitHub issue number or the Jira
-   tools for a key such as `ABC-740`. Build the slug from two to four key words of the
+   `ticket2md <ref> -o "$tmp/<ticket>.ticket.md"` with `tmp=$(mktemp -d)`, where
+   `<ticket>` is the bare ID, such as `ABC-740` or `123`. On success the file's first
+   line is `# <title>`, and the ticket's Jira images are saved in
+   `$tmp/<ticket>.ticket_files/`. Use the title the user gave, else that line. If
+   `ticket2md` fails, run `rm -rf "$tmp"`. If it fails or the reference is a bare
+   number, there is no ticket file: look
+   the title up instead, with `gh issue view <ticket> --json title` for a GitHub issue
+   number or the Jira tools for a key such as `ABC-740`. Build the slug from two to four key words of the
    title, in lowercase and joined by hyphens: "Annual report shows the wrong release"
    gives `annual-report-release`. Use `<ticket>` alone only when no title can be found.
    The branch is `<ticket>-<slug>` and the label is `<ticket> <slug words>`, such as
@@ -105,11 +108,15 @@ the fleet sends the sessions nothing and receives no reports.
    JSON (under `.result` if the output has that wrapper). If the command fails,
    report it, skip this ticket and continue with the next.
 
-   Move the ticket file, if there is one, to the path the `approach` skill reads:
+   Move the ticket file, if there is one, to the path the `approach` skill reads, and
+   its images folder beside it. The file links its images by the folder's name, so
+   the folder keeps that name:
 
    ```bash
    dir="$(git -C <worktree path> rev-parse --absolute-git-dir)/approach"
-   mkdir -p "$dir" && mv "$tmp" "$dir/<branch>.ticket.md"
+   mkdir -p "$dir" && mv "$tmp/<ticket>.ticket.md" "$dir/<branch>.ticket.md"
+   [ -d "$tmp/<ticket>.ticket_files" ] && mv "$tmp/<ticket>.ticket_files" "$dir/"
+   rmdir "$tmp"
    ```
 3. Name the agent. herdr accepts only names that start with a lowercase letter, contain
    only `a-z`, `0-9`, `_` and `-`, and are 1 to 32 characters long, so the ticket ID alone
