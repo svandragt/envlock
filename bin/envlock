@@ -923,8 +923,19 @@ def cmd_mount(args):
     if not os.path.isdir(src):
         err(f"envlock: {src} is not a directory")
         return 1
+    # Tab and newline break the .mounts record. $ " \ : break the compose volume string. Every later mount re-sends all pairs, so the check is here, not only in the hook.
+    if any(c in src + path for c in '\t\n$"\\:'):
+        err(f"envlock: {src} and {path} must not contain a tab, a newline or any of $ \" \\ :")
+        return 1
     if os.path.normpath(path) == "." or os.path.isabs(path) or ".." in path.split("/") or not os.path.isdir(f"{worktree}/{path}"):
         err(f"envlock: {path} must be a directory in {worktree}, written relative to it and without ..")
+        return 1
+    if not os.path.realpath(f"{worktree}/{path}").startswith(os.path.realpath(worktree) + os.sep):
+        err(f"envlock: {path} leads outside {worktree} through a symlink")
+        return 1
+    now = find_lease()
+    if not now or now[0] != env:
+        err(f"envlock: the lease of {worktree} ended while mount was checking {path}; run envlock acquire first")
         return 1
     mounts = mounts_of(env)
     mounts[os.path.normpath(path)] = src

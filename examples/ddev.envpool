@@ -76,7 +76,7 @@ envpool_attach() {
 }
 
 # envlock mount calls this with every <dir> <path> pair of the lease. Each dir is bind-mounted over its path in the web container, so the site serves that code while the worktree stays as it is.
-# The compose file sits in the worktree's .ddev/, which .ddev/.gitignore does not list, so the repo's info/exclude hides it from git. envpool_start deletes the file, so the next attach starts without the mounts.
+# The compose file sits in the worktree's .ddev/, which .ddev/.gitignore does not list, so the repo's info/exclude hides it from git, on a line of its own even when the file lacks a final newline. envpool_start deletes the file, so the next attach starts without the mounts.
 envpool_mount() {
 	local exclude
 	exclude=$(git -C "$ENVLOCK_WORKTREE" rev-parse --path-format=absolute --git-common-dir)/info/exclude &&
@@ -85,7 +85,7 @@ envpool_mount() {
 			while [ $# -gt 0 ]; do printf '      - "%s:/var/www/html/%s"\n' "$1" "$2" && shift 2 || return; done
 		} >"$ENVLOCK_WORKTREE/$ENVPOOL_COMPOSE" &&
 		mkdir -p "$(dirname "$exclude")" &&
-		{ grep -qxF "/$ENVPOOL_COMPOSE" "$exclude" 2>/dev/null || echo "/$ENVPOOL_COMPOSE" >>"$exclude"; } &&
+		{ grep -qxF "/$ENVPOOL_COMPOSE" "$exclude" 2>/dev/null || { [ -z "$(tail -c1 "$exclude" 2>/dev/null)" ] || echo >>"$exclude"; echo "/$ENVPOOL_COMPOSE" >>"$exclude"; }; } &&
 		(cd "$ENVLOCK_WORKTREE" && ddev restart)
 }
 

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Stub docker: "exec ... <env>-db ..." prints the table names in $FAKE_TABLES/<env>, and fails when that file is missing.
+[ "$1" = exec ] || { echo "stub docker: unexpected: $*" >&2; exit 2; }
+for a; do [[ $a == *-db ]] && env=${a%-db}; done
+cat "$FAKE_TABLES/$env"

@@ -119,7 +119,7 @@ Some plugins live in their own repos, such as one that Composer installs into `w
 envlock mount ~/worktrees/my-plugin/ABC-102 wp-content/plugins/my-plugin
 ```
 
-The first argument is the plugin's worktree. The second is the plugin's folder, relative to the ticket's worktree. The environment serves the plugin worktree's code in place of that folder, and git shows no change in either repo. envlock does not build the plugin, so build it first.
+The first argument is the plugin's worktree. The second is the plugin's folder, relative to the ticket's worktree. The environment serves the plugin worktree's code in place of that folder, and envlock adds no file that git sees in either repo. envlock does not build the plugin, so build it first.
 
 - A second `mount` adds to the first, and mounting the same folder again replaces its source.
 - The site's PHP can write into the mounted worktree.

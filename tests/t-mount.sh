@@ -40,6 +40,15 @@ check "the worktree root" bad "$T/src" .
 check "the worktree root written as ./" bad "$T/src" ./
 check "a path that does not exist in the worktree" bad "$T/src" missing
 check "a path that is a file" bad "$T/src" afile
+# Each of these would break the .mounts record or the compose volume string, and every later mount re-sends all pairs.
+for c in $'\t' $'\n' '$' '"' $'\\' ':'; do
+	mkdir -p "$T/we${c}ird" "$T/repo/we${c}ird"
+	check "a dir with ${c@Q}" bad "$T/we${c}ird" plug
+	check "a path with ${c@Q}" bad "$T/src" "we${c}ird"
+done
+ln -s "$T/src2" "$T/repo/link"; mkdir "$T/repo/plug/in"; ln -s "$T/src2" "$T/repo/plug/in/out"
+check "a path that is a symlink out of the worktree" bad "$T/src" link
+check "a path with a symlink component out of the worktree" bad "$T/src" plug/in/out
 check "no hook ran" nomount
 check "nothing was recorded" [ ! -e "$ED/base.mounts" ]
 check "the attach record is untouched" [ "$(attached_of base)" = "$T/repo" ]
@@ -103,5 +112,15 @@ printf '/x\ty\n' >"$ED/g2.mounts"
 elrun repo shrink
 say "shrink: rc=$RC out=[$OUT]"
 check "g2 was removed and its mounts are gone" bash -c 'grep -q "removed g2" <<<"$0" && [ ! -e "$1/g2.mounts" ]' "$OUT" "$ED"
+
+echo "M10 a dir with a space mounts and round-trips through the record and status"
+leased m10; mkdir "$T/with space"
+elrun repo mount "$T/with space" plug
+say "rc=$RC hook=[$(last_mount)] mounts=[$(mounts_of base)]"
+check "exits 0" [ "$RC" = 0 ]
+check "the hook got the dir as one argument" bash -c 'grep "^mount " "$0" | tail -1 | grep -qxF "mount base $1 1 $2 plug"' "$TEST_LOG" "$T/repo" "$T/with space"
+check "the record holds the dir intact" [ "$(mounts_of base)" = "$T/with space	plug" ]
+elrun repo status
+check "status lists the dir intact" bash -c 'grep -qxF "  mount $0 -> plug" <<<"$1"' "$T/with space" "$OUT"
 
 summary
