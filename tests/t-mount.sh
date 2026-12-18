@@ -81,6 +81,7 @@ check "the source that was replaced is not listed" bash -c '! grep -qF "mount $0
 
 echo "M7 a reuse keeps the mounts, the next new lease drops them and runs attach in full"
 hp=$(holder_pid base); acq "$T/repo"
+check "the reuse succeeded" [ "$RC:$OUT" = 0:base ]
 check "the reuse kept the holder and the record" bash -c '[ "$(cat "$0/base.mounts" | wc -l)" = 2 ] && [ "$(sed "s/.* pid //" "$0/base.holder")" = "$1" ]' "$ED" "$hp"
 : >"$TEST_LOG"
 elrun repo release
@@ -118,7 +119,7 @@ leased m10; mkdir "$T/with space"
 elrun repo mount "$T/with space" plug
 say "rc=$RC hook=[$(last_mount)] mounts=[$(mounts_of base)]"
 check "exits 0" [ "$RC" = 0 ]
-check "the hook got the dir as one argument" bash -c 'grep "^mount " "$0" | tail -1 | grep -qxF "mount base $1 1 $2 plug"' "$TEST_LOG" "$T/repo" "$T/with space"
+check "the hook got the dir as one argument" bash -c 'grep "^mountargs " "$0" | tail -1 | grep -qxF "mountargs [$1] [plug]"' "$TEST_LOG" "$T/with space"
 check "the record holds the dir intact" [ "$(mounts_of base)" = "$T/with space	plug" ]
 elrun repo status
 check "status lists the dir intact" bash -c 'grep -qxF "  mount $0 -> plug" <<<"$1"' "$T/with space" "$OUT"

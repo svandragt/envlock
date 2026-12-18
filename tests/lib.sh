@@ -61,9 +61,9 @@ fi
 if [ -n "${TEST_FRESH:-}" ]; then
 	envpool_fresh() { leak; echo "fresh $ENVLOCK_ENV $ENVLOCK_WORKTREE" >>"$TEST_LOG"; echo "seed copied to $ENVLOCK_ENV"; [ -z "${TEST_FRESH_FAIL:-}" ]; }
 fi
-# With TEST_MOUNT=1 the hook logs its env, worktree, slot and pairs; TEST_MOUNT_FAIL=N makes it exit N.
+# With TEST_MOUNT=1 the hook logs its env, worktree, slot and pairs, then each argument in brackets; TEST_MOUNT_FAIL=N makes it exit N.
 if [ -n "${TEST_MOUNT:-}" ]; then
-	envpool_mount() { leak; echo "mount $ENVLOCK_ENV $ENVLOCK_WORKTREE $ENVLOCK_SLOT $*" >>"$TEST_LOG"; return "${TEST_MOUNT_FAIL:-0}"; }
+	envpool_mount() { leak; echo "mount $ENVLOCK_ENV $ENVLOCK_WORKTREE $ENVLOCK_SLOT $*" >>"$TEST_LOG"; { printf mountargs; printf ' [%s]' "$@"; echo; } >>"$TEST_LOG"; return "${TEST_MOUNT_FAIL:-0}"; }
 fi
 # With TEST_WATCH=seconds the watcher logs its env and slot, then sleeps that long.
 if [ -n "${TEST_WATCH:-}" ]; then
