@@ -38,6 +38,7 @@ from subprocess import DEVNULL, PIPE, STDOUT
 
 USAGE = """usage: envlock acquire [--wait SECONDS] [--urgent] [--fresh] [--watch] [--need KEY=VALUE]... [--want KEY=VALUE]...
        envlock env
+       envlock mount <dir> <path>
        envlock release
        envlock status
        envlock grow
@@ -583,7 +584,7 @@ def shrink():
                     keep = [x for x in (read(f"{lockdir}/envs") or "").split("\n") if x and x != e]
                     write(f"{lockdir}/envs.tmp", "".join(f"{x}\n" for x in keep))
                     os.replace(f"{lockdir}/envs.tmp", f"{lockdir}/envs")
-                    for ext in ("holder", "attached", "suspended", "slot"):
+                    for ext in ("holder", "attached", "suspended", "slot", "mounts"):
                         rm(f"{envdir}/{e}.{ext}")
                     log("shrunk", e)
                     err(f"envlock: removed {e}")
@@ -772,6 +773,8 @@ def acquire(wait):
         write(f"{envdir}/{e}.holder", f"{worktree} ({branch}) pane {session}\n")
         # The env is leased now. Configure and reset run before envpool_attach starts it, so they may see it stopped.
         rm(f"{envdir}/{e}.suspended")
+        # A new lease starts without the mounts of the last one. envlock mount deleted the attach record, so envpool_attach runs and the pool undoes the mounts.
+        rm(f"{envdir}/{e}.mounts")
         # The lock proves no holder owns a watcher, so one that the pid file still records outlived its holder, which died without TERM.
         stop_watch(e, session, "(stale)")
         # Written through a dot file and a rename, so a shrink never reads half a record.
@@ -895,6 +898,60 @@ def cmd_acquire(args):
     acquire(wait)
 
 
+def mounts_of(env):
+    """The env's mounts as {path: dir}, in the order they were first made."""
+    mounts = {}
+    for line in names(read(f"{envdir}/{env}.mounts") or ""):
+        d, _, p = line.partition("\t")
+        mounts[p] = d
+    return mounts
+
+
+def cmd_mount(args):
+    """Records a directory to show at a path of this worktree's site, and runs envpool_mount with every mount of the lease."""
+    if len(args) != 2:
+        usage()
+    src, path = os.path.abspath(args[0]), args[1]
+    if "envpool_mount" not in FUNCS:
+        err("envlock: mount requires envpool_mount in .envpool")
+        return 1
+    lease = find_lease()
+    if not lease:
+        err(f"envlock: no lease held by {worktree}; run envlock acquire first")
+        return 1
+    env, _, pane = lease
+    if not os.path.isdir(src):
+        err(f"envlock: {src} is not a directory")
+        return 1
+    # Tab and newline break the .mounts record. $ " \ : break the compose volume string. Every later mount re-sends all pairs, so the check is here, not only in the hook.
+    if any(c in src + path for c in '\t\n$"\\:'):
+        err(f"envlock: {src} and {path} must not contain a tab, a newline or any of $ \" \\ :")
+        return 1
+    if os.path.normpath(path) == "." or os.path.isabs(path) or ".." in path.split("/") or not os.path.isdir(f"{worktree}/{path}"):
+        err(f"envlock: {path} must be a directory in {worktree}, written relative to it and without ..")
+        return 1
+    if not os.path.realpath(f"{worktree}/{path}").startswith(os.path.realpath(worktree) + os.sep):
+        err(f"envlock: {path} leads outside {worktree} through a symlink")
+        return 1
+    now = find_lease()
+    if not now or now[0] != env:
+        err(f"envlock: the lease of {worktree} ended while mount was checking {path}; run envlock acquire first")
+        return 1
+    mounts = mounts_of(env)
+    mounts[os.path.normpath(path)] = src
+    # The next new lease must run envpool_attach, even for this worktree, and the record is deleted first so a hook that fails halfway still forces it.
+    rm(f"{envdir}/{env}.attached")
+    write(f"{envdir}/{env}.mounts", "".join(f"{d}\t{p}\n" for p, d in mounts.items()))
+    rc = hook("envpool_mount", *(x for p, d in mounts.items() for x in (d, p)), out=2, ENVLOCK_ENV=env, ENVLOCK_WORKTREE=worktree, ENVLOCK_SLOT=env_slot(env))
+    if rc:
+        log("mount-failed", env, label, "pane", pane, f"exit={rc}")
+        err(f"envlock: mounting {src} at {path} failed; the next new lease of {env} starts without it")
+        return rc
+    log("mounted", env, label, "pane", pane)
+    emit(1, f"envlock: mounted {src} at {path} in {env}")
+    return 0
+
+
 def cmd_status():
     load_envs()
     busy = absent = 0
@@ -914,6 +971,7 @@ def cmd_status():
             busy += 1
             holder = read(f"{envdir}/{e}.holder")
             lines.append(f"{e}  held by {'unknown' if holder is None else holder}{attrs}")
+        lines += [f"  mount {d} -> {p}" for p, d in mounts_of(e).items()]
     q = queue_entries()
     emit(1, f"{busy}/{len(ALL)} in use, {len(ALL) - busy - absent} free, {len(q)} queued, cap {MAX_RAW or 'none'}")
     for line in lines:
@@ -970,7 +1028,7 @@ def main():
     # Checked before any repo or pool lookup, so help works anywhere.
     if cmd in ("-h", "--help", "help"):
         usage(0)
-    if cmd not in ("acquire", "env", "release", "status", "grow", "shrink", "suspend", "__hold", "__background", "__t3wait"):
+    if cmd not in ("acquire", "env", "mount", "release", "status", "grow", "shrink", "suspend", "__hold", "__background", "__t3wait"):
         usage()
     # A caller that closes the pipe (`| head -1`) then makes writes fail instead of killing envlock mid-attach with SIGPIPE.
     signal.signal(signal.SIGPIPE, signal.SIG_IGN if cmd == "acquire" else signal.SIG_DFL)
@@ -994,6 +1052,8 @@ def main():
         if not lease:
             return 1
         emit(1, lease[0])
+    elif cmd == "mount":
+        return cmd_mount(args)
     elif cmd == "release":
         lease = find_lease()
         if not lease:

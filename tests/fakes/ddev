@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stub ddev: logs "<cwd> <args>" to $FAKE_LOG. "exec -p <env> ..." prints the table names in $FAKE_TABLES/<env>, and fails when that file is missing. Every other subcommand succeeds.
+echo "$PWD $*" >>"$FAKE_LOG"
+if [ "$1" = exec ]; then
+	while [ "$1" != -p ]; do shift; done
+	cat "$FAKE_TABLES/$2"
+fi

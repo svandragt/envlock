@@ -111,6 +111,23 @@ To keep tickets off old versions, set `ENVPOOL_MIN="wp=7.1 php=8.2"` in `.envpoo
 
 An agent that waits at a permission prompt keeps its lease. To free an environment early, run `envlock release` from the ticket's worktree. `envlock env` prints the environment that the worktree leases.
 
+## Show a plugin branch in an environment
+
+Some plugins live in their own repos, such as one that Composer installs into `wp-content/plugins`. To demo a branch of such a plugin, check the branch out in its own worktree and build it. Then, from the ticket's worktree while it holds a lease, run:
+
+```bash
+envlock mount ~/worktrees/my-plugin/ABC-102 wp-content/plugins/my-plugin
+```
+
+The first argument is the plugin's worktree. The second is the plugin's folder, relative to the ticket's worktree. The environment serves the plugin worktree's code in place of that folder, and envlock adds no file that git sees in either repo. envlock does not build the plugin, so build it first.
+
+- A second `mount` adds to the first, and mounting the same folder again replaces its source.
+- The site's PHP can write into the mounted worktree.
+- `envlock status` lists each mount under its environment.
+- Only pools that define `envpool_mount` support it. The DDEV example does, and restarts the environment, so the site is down for a moment.
+
+The mount stays after the lease ends, so you can look at the demo. The next new lease of the environment removes it, for example `envlock release` and then `envlock acquire`. To reset the demo's data as well, add `--fresh`: `envlock acquire --fresh`.
+
 ## Look after the pool
 
 envlock grows, shrinks and stops the pool by itself:
