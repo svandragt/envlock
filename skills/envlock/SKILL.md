@@ -26,6 +26,11 @@ same environment.
   reloading. The watcher runs while you hold the environment.
 - Add `--fresh` when the ticket runs migrations or needs clean data. It replaces
   the environment's database with the seed's.
+- To demo a branch of a plugin that lives in its own repo, build the branch in
+  its own worktree and run `envlock mount <plugin worktree> <plugin folder>`,
+  with the folder relative to your worktree, such as
+  `wp-content/plugins/my-plugin`. Never copy plugin files into the site
+  checkout. The next new lease of the environment removes the mount.
 - The lease ends by itself when you finish your turn, so run
   `envlock acquire --wait 3600` again in the next turn that needs the
   environment.

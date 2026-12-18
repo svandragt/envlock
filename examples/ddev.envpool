@@ -15,6 +15,8 @@ ENVPOOL_MAX=3
 ENVPOOL_MAIN=$(dirname "$(realpath "${BASH_SOURCE[0]}")")
 # DDEV merges this file over .ddev/config.yaml, so it gives the worktree's DDEV project the env's name. DDEV's own .ddev/.gitignore ignores it, so git sees no change.
 ENVPOOL_OVERRIDE=.ddev/config.envlock.local.yaml
+# envlock mount writes this compose file into the worktree. DDEV's .ddev/.gitignore does not list it, so envpool_mount adds it to the repo's info/exclude.
+ENVPOOL_COMPOSE=.ddev/docker-compose.envlock.yaml
 
 # There is no envpool_describe or envpool_configure: the worktree's .ddev/config.yaml sets PHP and the database, so both follow the code.
 
@@ -43,8 +45,8 @@ envpool_wp() {
 	dir=$(envpool_approot "$env" running) && [ -n "$dir" ] && (cd "$dir" && ddev wp --allow-root --skip-themes --skip-plugins "$@")
 }
 
-# Removes what env $1 leaves in directory $2: the override and DDEV's router files for the env. .ddev/.gitignore lists the router files of the current name only, so git would see the old ones.
-envpool_tidy() { rm -f "$2/$ENVPOOL_OVERRIDE" "$2/.ddev/traefik/certs/$1".{crt,key} "$2/.ddev/traefik/config/$1.yaml"; }
+# Removes what env $1 leaves in directory $2: the override, the mounts and DDEV's router files for the env. .ddev/.gitignore lists the router files of the current name only, so git would see the old ones.
+envpool_tidy() { rm -f "$2/$ENVPOOL_OVERRIDE" "$2/$ENVPOOL_COMPOSE" "$2/.ddev/traefik/certs/$1".{crt,key} "$2/.ddev/traefik/config/$1.yaml"; }
 
 # Stops env $1 and makes DDEV forget its directory, which DDEV needs before it accepts the name in another directory. The database volume stays.
 envpool_unlist() {
@@ -62,6 +64,7 @@ envpool_start() {
 	done
 	{ [ "$(envpool_approot "$env")" = "$dir" ] || envpool_unlist "$env"; } &&
 		printf 'name: %s\n' "$env" >"$dir/$ENVPOOL_OVERRIDE" &&
+		rm -f "$dir/$ENVPOOL_COMPOSE" &&
 		(cd "$dir" && ddev start)
 }
 
@@ -70,6 +73,20 @@ envpool_attach() {
 	[ "$(realpath "$ENVLOCK_WORKTREE")" != "$ENVPOOL_MAIN" ] ||
 		{ echo "envpool_attach: $ENVLOCK_ENV cannot run in the main checkout, where $ENVPOOL_SEED runs. Run acquire from a worktree." >&2; return 1; }
 	envpool_start "$ENVLOCK_ENV" "$ENVLOCK_WORKTREE" && envpool_wait_up "$ENVLOCK_ENV"
+}
+
+# envlock mount calls this with every <dir> <path> pair of the lease. Each dir is bind-mounted over its path in the web container, so the site serves that code while the worktree stays as it is.
+# The compose file sits in the worktree's .ddev/, which .ddev/.gitignore does not list, so the repo's info/exclude hides it from git. envpool_start deletes the file, so the next attach starts without the mounts.
+envpool_mount() {
+	local exclude
+	exclude=$(git -C "$ENVLOCK_WORKTREE" rev-parse --path-format=absolute --git-common-dir)/info/exclude &&
+		{
+			printf 'services:\n  web:\n    volumes:\n'
+			while [ $# -gt 0 ]; do printf '      - "%s:/var/www/html/%s"\n' "$1" "$2" && shift 2 || return; done
+		} >"$ENVLOCK_WORKTREE/$ENVPOOL_COMPOSE" &&
+		mkdir -p "$(dirname "$exclude")" &&
+		{ grep -qxF "/$ENVPOOL_COMPOSE" "$exclude" 2>/dev/null || echo "/$ENVPOOL_COMPOSE" >>"$exclude"; } &&
+		(cd "$ENVLOCK_WORKTREE" && ddev restart)
 }
 
 # Stops a spare env to save memory. The next acquire runs envpool_attach, which starts it again.
@@ -95,13 +112,14 @@ envpool_info() {
 }
 
 # DDEV sets the database user and password to db.
-envpool_table_count() {
-	ddev exec -p "$1" -s db mysql -udb -pdb -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='db'"
+envpool_table_names() {
+	ddev exec -p "$1" -s db mysql -udb -pdb -N -e "SELECT table_name FROM information_schema.tables WHERE table_schema='db'"
 }
 
+# True when env $1 has every table the seed has. It may have more: its own plugin code can create tables while the import runs, after the import dropped the old ones.
 envpool_tables_match() {
 	local seed new
-	seed=$(envpool_table_count "$ENVPOOL_SEED") && new=$(envpool_table_count "$1") && [ "$seed" -gt 0 ] && [ "$seed" = "$new" ]
+	seed=$(envpool_table_names "$ENVPOOL_SEED") && new=$(envpool_table_names "$1") && [ -n "$seed" ] && ! grep -qvxFf <(echo "$new") <<<"$seed"
 }
 
 envpool_clone_db() {

@@ -61,6 +61,10 @@ fi
 if [ -n "${TEST_FRESH:-}" ]; then
 	envpool_fresh() { leak; echo "fresh $ENVLOCK_ENV $ENVLOCK_WORKTREE" >>"$TEST_LOG"; echo "seed copied to $ENVLOCK_ENV"; [ -z "${TEST_FRESH_FAIL:-}" ]; }
 fi
+# With TEST_MOUNT=1 the hook logs its env, worktree, slot and pairs; TEST_MOUNT_FAIL=N makes it exit N.
+if [ -n "${TEST_MOUNT:-}" ]; then
+	envpool_mount() { leak; echo "mount $ENVLOCK_ENV $ENVLOCK_WORKTREE $ENVLOCK_SLOT $*" >>"$TEST_LOG"; return "${TEST_MOUNT_FAIL:-0}"; }
+fi
 # With TEST_WATCH=seconds the watcher logs its env and slot, then sleeps that long.
 if [ -n "${TEST_WATCH:-}" ]; then
 	envpool_watch() { echo "watch $ENVLOCK_ENV $ENVLOCK_SLOT" >>"$TEST_LOG"; sleep "$TEST_WATCH"; }
@@ -84,7 +88,7 @@ fresh() {
 	idle_all
 	T=$SCR/$1; rm -rf "$T"; mkdir -p "$T/disk" "$T/stub"
 	export XDG_STATE_HOME=$T/state STUB_DIR=$T/stub TEST_LOG=$T/log
-	unset TEST_ENVS TEST_MAX TEST_PREFIX TEST_DISK TEST_CSLEEP TEST_CFAIL TEST_DSLEEP TEST_DESTROY TEST_FAIL TEST_ATTACH_FAIL TEST_HEALTHY_RC TEST_DROP TEST_ATTRS TEST_CONF TEST_CONF_FAIL TEST_DESC_FAIL TEST_LEAK TEST_INFO TEST_INFO_FAIL TEST_SUSPEND TEST_SUSPEND_FAIL TEST_FRESH TEST_FRESH_FAIL TEST_WATCH
+	unset TEST_ENVS TEST_MAX TEST_PREFIX TEST_DISK TEST_CSLEEP TEST_CFAIL TEST_DSLEEP TEST_DESTROY TEST_FAIL TEST_ATTACH_FAIL TEST_HEALTHY_RC TEST_DROP TEST_ATTRS TEST_CONF TEST_CONF_FAIL TEST_DESC_FAIL TEST_LEAK TEST_INFO TEST_INFO_FAIL TEST_SUSPEND TEST_SUSPEND_FAIL TEST_FRESH TEST_FRESH_FAIL TEST_WATCH TEST_MOUNT TEST_MOUNT_FAIL
 	: >"$TEST_LOG"
 	new_repo repo
 	(cd "$T/repo" && "$EL" status >/dev/null)
